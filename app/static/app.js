@@ -257,9 +257,31 @@ function billApp() {
       }
     },
 
+    // Always copy and open WhatsApp Web, skipping the Mac share menu (which has no WhatsApp on a Mac without the app).
+    async copyAndOpenWhatsApp(only) {
+      if (!this.imagesReady) return;
+      this.error = "";
+      this.message = "";
+      const file = this.files[only || "all"];
+      const win = window.open("", "_blank");   // open the tab now, inside the click
+      const openWhatsApp = () => {
+        if (win && !win.closed) win.location.href = "https://web.whatsapp.com/";
+        else window.open("https://web.whatsapp.com/", "_blank");
+      };
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": file })]);
+        openWhatsApp();
+        this.message = "Picture copied and WhatsApp Web opened. Pick the chat, click the message box, then press Cmd+V and Send.";
+      } catch (e) {
+        this.download(file, file.name);
+        openWhatsApp();
+        this.message = "Picture downloaded and WhatsApp Web opened. Pick the chat and attach the downloaded file.";
+      }
+    },
+
     async downloadImage(only) {
-      const blob = await renderSheetImage(makeSheet(this.result, only, this.phonepeNo));
-      this.download(blob, `bill-${this.result.bill_month}${only ? "-" + only : ""}.png`);
+      if (!this.imagesReady) return;
+      this.download(this.files[only || "all"], this.files[only || "all"].name);
     },
 
     download(blob, name) {
