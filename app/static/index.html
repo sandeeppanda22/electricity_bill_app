@@ -91,15 +91,13 @@
         <td x-text="u.name"></td><td x-text="u.units"></td><td x-text="'₹' + u.energy_amount"></td>
         <td x-text="'₹' + u.shared_amount"></td><td x-text="'₹' + u.water_amount"></td>
         <td class="pay" x-text="'₹' + u.total_amount"></td>
-        <td><button class="btn btn-success btn-xs" :disabled="!imagesReady" @click="copyAndOpenWhatsApp(u.name)"
-                  x-text="imagesReady ? 'WhatsApp' : '…'"></button></td>
+        <td><button class="btn btn-success btn-xs" :disabled="!imagesReady" @click="shareImage(u.name)"
+                  x-text="imagesReady ? 'Share' : '…'"></button></td>
       </tr></template></tbody>
     </table></div>
     <div class="flex gap-2 flex-wrap">
       <button class="btn btn-success btn-sm" :disabled="!imagesReady" @click="shareImage()"
-              x-text="imagesReady ? 'Share picture on WhatsApp' : 'Preparing picture…'"></button>
-      <button class="btn btn-success btn-sm btn-outline" :disabled="!imagesReady" @click="copyAndOpenWhatsApp()"
-              x-text="imagesReady ? 'Copy and open WhatsApp Web' : 'Preparing picture…'"></button>
+              x-text="imagesReady ? 'Share' : 'Preparing picture…'"></button>
       <button class="btn btn-outline btn-sm" @click="downloadImage()">Download picture</button>
       <button class="btn btn-outline btn-sm" @click="copyText()">Copy as text</button>
     </div>

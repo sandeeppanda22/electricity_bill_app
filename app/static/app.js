@@ -42,7 +42,6 @@ function billApp() {
     result: null,
     files: {},            // ready-made pictures, one per person plus "all"
     imagesReady: false,   // share buttons stay disabled until the pictures are ready
-    canShareFiles: false,
     prepRun: 0,
     tab: "bill",
     phonepeNo: localStorage.getItem("phonepe_no") || localStorage.getItem("consumer_no") || "",
@@ -202,12 +201,8 @@ function billApp() {
       });
     },
 
-    // Sharing a picture: browsers only allow the share menu / a new tab / copying DURING the click,
-    // and opening a tab uses up that permission. So the pictures are made ahead of time after each
-    // calculation, the buttons stay disabled until they are ready, and the click does nothing slow.
-    //  - phone (or any browser that can share files): the share sheet opens; pick WhatsApp
-    //  - computer: the picture is copied and WhatsApp Web opens; paste into the chat
-    //  - if copying is blocked: the picture is downloaded so you can attach it
+    // Sharing a picture: browsers only allow copying / opening a tab DURING the click, so the pictures
+    // are made ahead of time after each calculation and the buttons stay disabled until they are ready.
     async prepareImages() {
       const run = ++this.prepRun;  // if a newer calculation starts, drop this older run
       this.imagesReady = false;
@@ -221,44 +216,12 @@ function billApp() {
       }
       if (run !== this.prepRun) return;
       this.files = files;
-      this.canShareFiles = !!(navigator.canShare && navigator.canShare({ files: [files.all] }));
       this.imagesReady = true;
     },
 
-    // `only` = one person's name, otherwise the whole sheet. Must stay free of slow work before the first action.
+    // Share = copy the picture and open WhatsApp Web; pick the chat, press Cmd+V, Send.
+    // `only` = one person's name, otherwise the whole sheet.
     async shareImage(only) {
-      if (!this.imagesReady) return;
-      this.error = "";
-      this.message = "";
-      const file = this.files[only || "all"];
-
-      if (this.canShareFiles) {
-        try {
-          await navigator.share({ files: [file], title: "Electricity bill" });
-        } catch (e) {
-          if (e.name !== "AbortError") this.error = e.message;  // AbortError = you closed the share sheet
-        }
-        return;
-      }
-
-      const win = window.open("", "_blank");   // open the tab now, inside the click
-      const openWhatsApp = () => {
-        if (win && !win.closed) win.location.href = "https://web.whatsapp.com/";
-        else window.open("https://web.whatsapp.com/", "_blank");
-      };
-      try {
-        await navigator.clipboard.write([new ClipboardItem({ "image/png": file })]);
-        openWhatsApp();
-        this.message = "Picture copied and WhatsApp Web opened. Pick the chat, click the message box, then press Cmd+V and Send.";
-      } catch (e) {
-        this.download(file, file.name);
-        openWhatsApp();
-        this.message = "Picture downloaded and WhatsApp Web opened. Pick the chat and attach the downloaded file.";
-      }
-    },
-
-    // Always copy and open WhatsApp Web, skipping the Mac share menu (which has no WhatsApp on a Mac without the app).
-    async copyAndOpenWhatsApp(only) {
       if (!this.imagesReady) return;
       this.error = "";
       this.message = "";
