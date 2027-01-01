@@ -9,5 +9,5 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.13.1
-      - key: DATABASE_URL
-        sync: false   # paste the Neon connection string in the Render dashboard
+      # No DATABASE_URL here: the app reads it from the committed .env file.
+      # Setting DATABASE_URL in the Render dashboard would override .env.

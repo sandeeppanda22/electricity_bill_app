@@ -11,18 +11,22 @@ Splits one main electricity bill among the users who have sub-meters.
 Example, 10-2026: 5223 ÷ 860 = 6.1. Then 3050 + 842 + 824 = 4716, leftover 507 ÷ 3 = 169, water 183 ÷ 5 = 37.
 Totals: Sandeep 3256, Sourav 1048, Somun 1030.
 
+## Database
+- The Neon connection strings are committed in `.env`. Nothing to set up on Render or locally.
+- The first time the app starts, it builds the tables from `db/schema.sql` and records that in a small `schema_info` table.
+  Every later start (restarts, redeploys) sees that record and skips the step, so saved data is never touched.
+  `schema.sql` only uses `CREATE ... IF NOT EXISTS`.
+- To change the tables later, add an additive step to `schema.sql` (e.g. `ADD COLUMN IF NOT EXISTS`) and raise `SCHEMA_VERSION` in `app/db.py` by 1.
+- Table creation uses `DATABASE_URL_UNPOOLED` (direct connection); everything else uses `DATABASE_URL` (pooled).
+
 ## Run on your Mac
-1. Create the database and tables, either way:
-   - Neon: open the SQL Editor and run `db/schema.sql` (uses the database Neon already gave you)
-   - psql: `psql "<connection string to any database>" -f db/create_database.sql` (creates `electricity_bill`, then the tables; if you use this, end your `DATABASE_URL` with `/electricity_bill?sslmode=require`)
-2. Copy `.env.example` to `.env` and paste your Neon connection string
-3. `./build.sh install`
-4. `./build.sh run`, then open http://localhost:8000
-5. `./build.sh test` (the database tests run only when DATABASE_URL is set; they use year 1999 and clean up after themselves)
+1. `./build.sh install`
+2. `./build.sh run`, then open http://localhost:8000
+3. `./build.sh test` runs the tests that need no database.
+   `RUN_DB_TESTS=1 ./build.sh test` also runs the database tests. They write to the live Neon database,
+   using year 1999 only, and delete those rows before and after.
 
 ## Deploy on Render
-1. Push this folder to a Git repository
+1. Push this folder to a private Git repository
 2. In Render, choose New > Blueprint and pick the repository (it reads `render.yaml`)
-3. When asked, set `DATABASE_URL` to your Neon connection string (keep `?sslmode=require`)
-4. Open the Render URL once it has deployed
-# electricity_bill_app
+3. Open the Render URL once it has deployed. The Render log shows "Database tables created." on the first start, and "Database already set up, nothing to do." after that

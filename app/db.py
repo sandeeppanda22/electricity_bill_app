@@ -9,23 +9,49 @@ from psycopg.rows import dict_row
 from app.calc import BillResult
 
 
-def _url() -> str:
-    """DATABASE_URL from the environment, or from the project's .env file.
+ROOT = Path(__file__).resolve().parent.parent
+SCHEMA_FILE = ROOT / "db" / "schema.sql"
+SCHEMA_LOCK_ID = 7_410_001  # any fixed number; stops two starting instances building at once
+SCHEMA_VERSION = 1  # raise by 1 only when schema.sql gets a new additive change (e.g. ADD COLUMN IF NOT EXISTS)
 
-    Reading .env here means the app works however it is started
-    (build.sh, plain uvicorn, an IDE). Render uses the real environment variable.
-    """
-    url = os.environ.get("DATABASE_URL")
-    env_file = Path(__file__).resolve().parent.parent / ".env"
-    if not url and env_file.exists():
+
+def _setting(name: str) -> str | None:
+    """A value from the environment, else from the project's committed .env file."""
+    if os.environ.get(name):
+        return os.environ[name]
+    env_file = ROOT / ".env"
+    if env_file.exists():
         for line in env_file.read_text().splitlines():
-            if line.strip().startswith("DATABASE_URL="):
-                url = line.split("=", 1)[1].strip().strip('"').strip("'")
+            if line.strip().startswith(f"{name}="):
+                return line.split("=", 1)[1].strip().strip('"').strip("'")
+    return None
+
+
+def _url() -> str:
+    url = _setting("DATABASE_URL")
     if not url:
-        raise RuntimeError(
-            "DATABASE_URL is not set. Copy .env.example to .env and paste your Neon connection string."
-        )
+        raise RuntimeError("DATABASE_URL is not set in the environment or in .env.")
     return url
+
+
+def ensure_schema() -> bool:
+    """Build the tables once. Returns True if it built them, False if it was already done.
+
+    A one-row marker table (schema_info) remembers the version built. On later starts the
+    app sees the marker and skips everything. schema.sql only has CREATE ... IF NOT EXISTS,
+    so even the first run never touches existing tables or data.
+    Uses the direct (unpooled) Neon connection, which is the recommended one for table changes.
+    """
+    url = _setting("DATABASE_URL_UNPOOLED") or _url()
+    with psycopg.connect(url) as conn, conn.transaction():
+        conn.execute("SELECT pg_advisory_xact_lock(%s)", (SCHEMA_LOCK_ID,))
+        conn.execute("CREATE TABLE IF NOT EXISTS schema_info (version INTEGER NOT NULL)")
+        built = conn.execute("SELECT MAX(version) FROM schema_info").fetchone()[0] or 0
+        if built >= SCHEMA_VERSION:
+            return False
+        conn.execute(SCHEMA_FILE.read_text())
+        conn.execute("INSERT INTO schema_info (version) VALUES (%s)", (SCHEMA_VERSION,))
+        return True
 
 
 @contextmanager

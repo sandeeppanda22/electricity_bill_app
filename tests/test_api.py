@@ -1,6 +1,8 @@
-"""API tests. The save/list/delete tests need DATABASE_URL (use a Neon test branch).
+"""API tests.
 
-All saved test data uses year 1999 and is deleted after each test.
+The save/list/delete tests write to a real database. The live Neon URL is committed in .env,
+so they only run when you ask for it:  RUN_DB_TESTS=1 ./build.sh test
+All saved test data uses year 1999 and is deleted before and after each test.
 """
 import os
 
@@ -10,8 +12,8 @@ from fastapi.testclient import TestClient
 from app.main import app
 from tests.test_calc import OCT_2026
 
-client = TestClient(app)
-needs_db = pytest.mark.skipif(not os.environ.get("DATABASE_URL"), reason="DATABASE_URL not set")
+client = TestClient(app)  # not used as a context manager, so the startup table step doesn't run
+needs_db = pytest.mark.skipif(os.environ.get("RUN_DB_TESTS") != "1", reason="set RUN_DB_TESTS=1 to run")
 TEST_MONTHS = ["1999-01", "1999-02"]
 
 

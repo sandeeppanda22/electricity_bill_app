@@ -1,4 +1,6 @@
 """Electricity Bill Splitter — FastAPI app."""
+import logging
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import psycopg
@@ -10,8 +12,24 @@ from app import db
 from app.calc import BillInput, BillResult, calculate
 
 STATIC = Path(__file__).parent / "static"
+log = logging.getLogger("uvicorn.error")
 
-app = FastAPI(title="Electricity Bill Splitter")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """On start: build the database once. Later starts find the marker and skip it.
+
+    If the database can't be reached, the app still starts; the page then shows the error.
+    """
+    try:
+        built = db.ensure_schema()
+        log.info("Database tables created." if built else "Database already set up, nothing to do.")
+    except Exception as exc:  # noqa: BLE001 - log any setup failure, keep serving
+        log.error("Could not prepare database tables: %s", exc)
+    yield
+
+
+app = FastAPI(title="Electricity Bill Splitter", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
