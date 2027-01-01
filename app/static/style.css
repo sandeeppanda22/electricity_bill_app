@@ -1,0 +1,59 @@
+/* Professional blue / teal theme. Loaded after DaisyUI so these rules win. */
+:root {
+  --navy: #0f2a4a;
+  --blue: #1d4ed8;
+  --teal: #0f9d8a;
+  --amber: #d97706;
+  --ink: #1e293b;
+  --line: #e2e8f0;
+  --bg: #eef2f7;
+}
+
+body { background: var(--bg); color: var(--ink); font-family: -apple-system, "Segoe UI", Roboto, sans-serif; }
+
+/* Top banner */
+.app-header {
+  background: linear-gradient(135deg, var(--navy) 0%, var(--blue) 100%);
+  color: #fff;
+  box-shadow: 0 2px 10px rgba(15, 42, 74, .25);
+}
+.app-header .subtitle { color: #bfdbfe; font-size: .85rem; }
+
+/* Cards */
+.card { border: 1px solid var(--line); border-top: 4px solid var(--blue); border-radius: .75rem;
+        box-shadow: 0 1px 3px rgba(15, 42, 74, .08); }
+.card.result-card { border-top-color: var(--teal); }
+.card.history-card { border-top-color: var(--navy); }
+.card-title { color: var(--navy); font-weight: 700; }
+.label-text { color: #475569; font-weight: 500; font-size: .85rem; }
+
+/* Inputs */
+.input-bordered, .select-bordered { border-color: #cbd5e1; background: #fff; }
+.input-bordered:focus, .select-bordered:focus { border-color: var(--blue); outline-color: var(--blue); }
+
+/* Buttons */
+.btn-primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+.btn-primary:hover { background: #1e40af; border-color: #1e40af; }
+.btn-success { background: var(--teal); border-color: var(--teal); color: #fff; }
+.btn-success:hover { background: #0b7d6e; border-color: #0b7d6e; }
+.btn-outline { color: var(--navy); border-color: var(--navy); }
+.btn-outline:hover { background: var(--navy); border-color: var(--navy); color: #fff; }
+
+/* Tables */
+.table thead th { background: var(--navy); color: #fff; font-weight: 600; font-size: .8rem;
+                  text-transform: uppercase; letter-spacing: .03em; }
+.table-zebra tbody tr:nth-child(even) { background: #f1f5f9; }
+.table td.pay { color: var(--teal); font-weight: 700; font-size: 1.05rem; }
+
+/* Summary tiles: each gets its own accent colour */
+.stats { border: 1px solid var(--line); background: #fff; }
+.stats .stat-title { color: #64748b; }
+.stats .stat:nth-child(1) .stat-value { color: var(--blue); }
+.stats .stat:nth-child(2) .stat-value { color: var(--navy); }
+.stats .stat:nth-child(3) .stat-value { color: var(--amber); }
+.stats .stat:nth-child(4) .stat-value { color: var(--teal); }
+
+/* Tabs */
+.tabs-boxed .tab { color: var(--navy); font-weight: 600; }
+.tabs-boxed .tab.tab-active { background: var(--blue); color: #fff; }
+.history-detail { border: 1px solid var(--line); border-left: 4px solid var(--navy); border-radius: .75rem; }

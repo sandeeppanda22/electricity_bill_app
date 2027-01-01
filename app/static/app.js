@@ -1,0 +1,244 @@
+// Electricity Bill Splitter — screen logic. All maths is done by the server (/api/calculate).
+function blankUser(name = "") {
+  return { name, prev_reading: null, curr_reading: null };
+}
+
+function thisMonth() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function nextMonth(ym) {
+  const [y, m] = ym.split("-").map(Number);
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+}
+
+async function api(method, url, body) {
+  const res = await fetch(url, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    const d = data?.detail;
+    const msg = Array.isArray(d) ? d.map((e) => e.msg.replace(/^Value error, /, "")).join("; ") : d;
+    throw new Error(msg || `Request failed (${res.status})`);
+  }
+  return data;
+}
+
+function billApp() {
+  return {
+    form: {
+      bill_month: thisMonth(),
+      total_amount: null,
+      main_units: null,
+      water_amount: null,
+      water_split: null,
+      rate_decimals: 1,
+      users: [blankUser(), blankUser(), blankUser()],
+    },
+    result: null,
+    tab: "bill",
+    phonepeNo: localStorage.getItem("phonepe_no") || localStorage.getItem("consumer_no") || "",
+    history: [],
+    error: "",
+    message: "",
+
+    // On every page load: fill names and previous readings from the last saved month.
+    async init() {
+      await this.loadHistory();
+      await this.newMonthFromLast(true);
+    },
+
+    units(u) {
+      const n = Number(u.curr_reading) - Number(u.prev_reading);
+      return u.curr_reading != null && u.prev_reading != null && !isNaN(n) ? n : "";
+    },
+
+    // History tab helpers
+    async showHistory() {
+      this.tab = "history";
+      await this.loadHistory();  // always fresh from the database
+    },
+
+    // "2026-10" -> "Oct 2026"
+    monthName(ym) {
+      const [y, m] = ym.split("-");
+      return `${MONTHS[parseInt(m, 10) - 1]} ${y}`;
+    },
+
+    // Every person who appears in any saved month, in first-seen order (oldest month first).
+    historyNames() {
+      const names = [];
+      [...this.history].reverse().forEach((h) => h.users.forEach((u) => {
+        if (!names.includes(u.name)) names.push(u.name);
+      }));
+      return names;
+    },
+
+    userTotal(h, name) {
+      const u = h.users.find((x) => x.name === name);
+      return u ? "₹" + u.total_amount : "–";
+    },
+
+    // "2026-10" -> "10-2026"
+    monthLabel(ym) {
+      if (!ym) return "";
+      const [y, m] = ym.split("-");
+      return `${m}-${y}`;
+    },
+
+    setCount(n) {
+      n = Math.max(1, Math.min(50, parseInt(n) || 1));
+      while (this.form.users.length < n) this.form.users.push(blankUser());
+      this.form.users.length = n;
+    },
+
+    payload() {
+      const f = this.form;
+      return {
+        bill_month: f.bill_month,
+        total_amount: f.total_amount,
+        main_units: f.main_units,
+        rate_decimals: f.rate_decimals,
+        water_amount: f.water_amount || 0,
+        water_split: f.water_split || 0,
+        users: f.users.map((u) => ({ ...u, name: (u.name || "").trim() })),
+      };
+    },
+
+    async run(fn) {
+      this.error = "";
+      this.message = "";
+      try {
+        await fn();
+      } catch (e) {
+        this.error = e.message;
+      }
+    },
+
+    // Every calculation is saved to the database. Saving the same month again replaces it.
+    // The result is shown first, so a database problem never hides the numbers.
+    calculate() {
+      return this.run(async () => {
+        this.result = await api("POST", "/api/calculate", this.payload());
+        try {
+          await api("POST", "/api/bills", this.payload());
+          this.message = `Calculated and saved ${this.monthLabel(this.form.bill_month)}.`;
+          await this.loadHistory();
+        } catch (e) {
+          this.error = `Calculated, but NOT saved: ${e.message}`;
+        }
+      });
+    },
+
+    savePhonepeNo() {
+      localStorage.setItem("phonepe_no", this.phonepeNo.trim());
+    },
+
+    async loadHistory() {
+      try {
+        this.history = await api("GET", "/api/history");
+      } catch (e) {
+        this.history = [];
+      }
+    },
+
+    fillFrom(bill) {
+      this.form.bill_month = bill.month;
+      this.form.total_amount = Number(bill.total_amount);
+      this.form.main_units = Number(bill.main_units);
+      this.form.water_amount = Number(bill.water_amount) || null;
+      this.form.water_split = bill.water_split || null;
+      this.form.users = bill.users.map((u) => ({
+        name: u.name,
+        prev_reading: Number(u.prev_reading),
+        curr_reading: Number(u.curr_reading),
+      }));
+    },
+
+    open(id) {
+      return this.run(async () => {
+        this.fillFrom(await api("GET", `/api/bills/${id}`));
+        this.result = await api("POST", "/api/calculate", this.payload());  // show only, already saved
+        this.tab = "bill";
+      });
+    },
+
+    // Same names; last month's current reading becomes this month's previous reading.
+    newMonthFromLast(silent = false) {
+      return this.run(async () => {
+        const last = await api("GET", "/api/bills/latest");
+        if (!last) {
+          if (silent) return;  // first ever use: nothing saved yet, keep the blank form
+          throw new Error("No saved month yet.");
+        }
+        this.form.bill_month = nextMonth(last.month);
+        this.form.total_amount = null;
+        this.form.main_units = null;
+        this.form.water_amount = Number(last.water_amount) || null;
+        this.form.water_split = last.water_split || null;
+        this.form.users = last.users.map((u) => ({
+          name: u.name, prev_reading: Number(u.curr_reading), curr_reading: null,
+        }));
+        this.result = null;
+      });
+    },
+
+    remove(id) {
+      if (!confirm("Delete this saved month?")) return;
+      return this.run(async () => {
+        await api("DELETE", `/api/bills/${id}`);
+        await this.loadHistory();
+      });
+    },
+
+    // WhatsApp cannot take a picture from a web link, so:
+    //  - phone: the share sheet opens and you pick WhatsApp (the picture goes in as an image)
+    //  - computer: the picture is copied; open the WhatsApp chat and paste it
+    //  - if the browser blocks copying: the picture is downloaded so you can attach it
+    // `only` = one person's name, otherwise the whole sheet.
+    async shareImage(only) {
+      this.error = "";
+      this.message = "";
+      try {
+        const blob = await renderSheetImage(makeSheet(this.result, only, this.phonepeNo));
+        const name = `bill-${this.result.bill_month}${only ? "-" + only : ""}.png`;
+        const file = new File([blob], name, { type: "image/png" });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: "Electricity bill" });
+          return;
+        }
+        try {
+          await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+          this.message = "Image copied. Open the WhatsApp chat and paste it (Cmd+V).";
+        } catch (e) {
+          this.download(blob, name);
+          this.message = "Image downloaded. Attach it in the WhatsApp chat.";
+        }
+      } catch (e) {
+        if (e.name !== "AbortError") this.error = e.message;  // AbortError = you closed the share sheet
+      }
+    },
+
+    async downloadImage(only) {
+      const blob = await renderSheetImage(makeSheet(this.result, only, this.phonepeNo));
+      this.download(blob, `bill-${this.result.bill_month}${only ? "-" + only : ""}.png`);
+    },
+
+    download(blob, name) {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    },
+
+    copyText() {
+      navigator.clipboard.writeText(sheetToText(makeSheet(this.result, null, this.phonepeNo)));
+      this.message = "Text copied.";
+    },
+  };
+}

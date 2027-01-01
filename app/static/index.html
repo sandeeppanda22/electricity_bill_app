@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Electricity Bill Splitter</title>
+  <link href="https://cdn.jsdelivr.net/npm/daisyui@4.12.10/dist/full.min.css" rel="stylesheet" />
+  <link href="./static/style.css" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="./static/share.js"></script>
+  <script defer src="./static/app.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+</head>
+<body class="min-h-screen" x-data="billApp()" x-init="init()">
+<header class="app-header">
+  <div class="max-w-4xl mx-auto px-4 py-5">
+    <h1 class="text-2xl font-bold">⚡ Electricity Bill Splitter</h1>
+    <div class="subtitle">Split the monthly bill fairly, based on each person's meter units</div>
+  </div>
+</header>
+<div class="max-w-4xl mx-auto p-4 space-y-4">
+
+  <div role="tablist" class="tabs tabs-boxed bg-base-100 w-fit shadow">
+    <a role="tab" class="tab" :class="tab === 'bill' && 'tab-active'" @click="tab = 'bill'">New bill</a>
+    <a role="tab" class="tab" :class="tab === 'history' && 'tab-active'" @click="showHistory()">History</a>
+  </div>
+
+  <div x-show="tab === 'bill'" class="space-y-4">
+  <!-- Bill details -->
+  <div class="card bg-base-100 shadow"><div class="card-body grid grid-cols-1 sm:grid-cols-3 gap-3">
+    <label class="form-control"><span class="label-text">Bill month</span>
+      <input type="month" class="input input-bordered" x-model="form.bill_month"></label>
+    <label class="form-control"><span class="label-text">Total bill amount (₹)</span>
+      <input type="number" step="0.01" class="input input-bordered" x-model.number="form.total_amount"></label>
+    <label class="form-control"><span class="label-text">Units advanced (main meter)</span>
+      <input type="number" step="0.01" class="input input-bordered" x-model.number="form.main_units"></label>
+    <label class="form-control"><span class="label-text">Water bill (₹, optional)</span>
+      <input type="number" step="0.01" class="input input-bordered" x-model.number="form.water_amount"></label>
+    <label class="form-control"><span class="label-text">Split water among (people)</span>
+      <input type="number" min="1" class="input input-bordered" x-model.number="form.water_split"
+             :placeholder="form.users.length"></label>
+    <label class="form-control"><span class="label-text">PhonePe number (shown at the bottom of the picture)</span>
+      <input class="input input-bordered" x-model="phonepeNo" @input="savePhonepeNo()" placeholder="optional"></label>
+    <label class="form-control"><span class="label-text">Round rate to decimals</span>
+      <select class="select select-bordered" x-model.number="form.rate_decimals">
+        <option value="0">0</option><option value="1">1 (e.g. 6.1)</option>
+        <option value="2">2 (e.g. 6.07)</option></select></label>
+  </div></div>
+
+  <!-- Users -->
+  <div class="card bg-base-100 shadow"><div class="card-body">
+    <div class="flex items-center gap-3 flex-wrap">
+      <h2 class="card-title">Users</h2>
+      <label class="flex items-center gap-2">Number of users
+        <input type="number" min="1" max="50" class="input input-bordered input-sm w-20"
+               :value="form.users.length" @change="setCount($event.target.value)"></label>
+    </div>
+    <div class="overflow-x-auto"><table class="table table-sm">
+      <thead><tr><th>Name</th><th>Previous reading</th><th>Current reading</th><th>Units</th><th></th></tr></thead>
+      <tbody><template x-for="(u, i) in form.users" :key="i"><tr>
+        <td><input class="input input-bordered input-sm w-32" x-model="u.name" placeholder="Name"></td>
+        <td><input type="number" step="0.01" class="input input-bordered input-sm w-28" x-model.number="u.prev_reading"></td>
+        <td><input type="number" step="0.01" class="input input-bordered input-sm w-28" x-model.number="u.curr_reading"></td>
+        <td x-text="units(u)"></td>
+        <td><button class="btn btn-ghost btn-xs" @click="form.users.splice(i,1)" x-show="form.users.length>1">✕</button></td>
+      </tr></template></tbody>
+    </table></div>
+    <div class="flex gap-2 flex-wrap mt-2">
+      <button class="btn btn-primary" @click="calculate()">Calculate and save</button>
+      <button class="btn btn-outline" @click="newMonthFromLast()">Reload previous readings from last saved</button>
+    </div>
+    <div class="alert alert-error mt-2" x-show="error" x-text="error"></div>
+    <div class="alert alert-success mt-2" x-show="message" x-text="message"></div>
+  </div></div>
+
+  <!-- Result -->
+  <div class="card bg-base-100 shadow result-card" x-show="result"><div class="card-body">
+    <h2 class="card-title">Result for <span x-text="monthLabel(result?.bill_month)"></span></h2>
+    <div class="stats stats-vertical sm:stats-horizontal shadow">
+      <div class="stat"><div class="stat-title">Rate per unit</div><div class="stat-value text-lg" x-text="result?.rate"></div></div>
+      <div class="stat"><div class="stat-title">Users' units × rate</div><div class="stat-value text-lg" x-text="'₹' + result?.sum_energy"></div></div>
+      <div class="stat"><div class="stat-title">Leftover (shared)</div><div class="stat-value text-lg" x-text="'₹' + result?.leftover"></div>
+        <div class="stat-desc" x-text="'₹' + result?.shared_each + ' each'"></div></div>
+      <div class="stat" x-show="Number(result?.water_amount) > 0"><div class="stat-title">Water</div>
+        <div class="stat-value text-lg" x-text="'₹' + result?.water_each + ' each'"></div></div>
+    </div>
+    <template x-for="w in result?.warnings || []"><div class="alert alert-warning mt-2" x-text="w"></div></template>
+    <div class="overflow-x-auto"><table class="table table-zebra">
+      <thead><tr><th>Name</th><th>Units</th><th>Units × rate</th><th>Shared</th><th>Water</th><th>Total to pay</th><th></th></tr></thead>
+      <tbody><template x-for="u in result?.users || []"><tr>
+        <td x-text="u.name"></td><td x-text="u.units"></td><td x-text="'₹' + u.energy_amount"></td>
+        <td x-text="'₹' + u.shared_amount"></td><td x-text="'₹' + u.water_amount"></td>
+        <td class="pay" x-text="'₹' + u.total_amount"></td>
+        <td><button class="btn btn-success btn-xs" @click="shareImage(u.name)">WhatsApp</button></td>
+      </tr></template></tbody>
+    </table></div>
+    <div class="flex gap-2 flex-wrap">
+      <button class="btn btn-success btn-sm" @click="shareImage()">Share picture on WhatsApp</button>
+      <button class="btn btn-outline btn-sm" @click="downloadImage()">Download picture</button>
+      <button class="btn btn-outline btn-sm" @click="copyText()">Copy as text</button>
+    </div>
+  </div></div>
+
+  </div><!-- end of New bill tab -->
+
+  <!-- History tab -->
+  <div x-show="tab === 'history'" class="space-y-4">
+    <div class="card bg-base-100 shadow history-card"><div class="card-body">
+      <h2 class="card-title">Amount paid by each person</h2>
+      <p x-show="history.length === 0" class="opacity-60">Nothing saved yet. Calculate a month and it will appear here.</p>
+      <div class="overflow-x-auto" x-show="history.length"><table class="table table-sm table-zebra">
+        <thead><tr><th>Month</th><template x-for="n in historyNames()"><th x-text="n"></th></template><th>Bill (₹)</th></tr></thead>
+        <tbody><template x-for="h in history" :key="h.id"><tr>
+          <td class="font-semibold" x-text="monthName(h.month)"></td>
+          <template x-for="n in historyNames()"><td x-text="userTotal(h, n)"></td></template>
+          <td x-text="'₹' + h.total_amount"></td>
+        </tr></template></tbody>
+      </table></div>
+    </div></div>
+
+    <template x-for="h in history" :key="'detail' + h.id">
+      <div class="collapse collapse-arrow bg-base-100 shadow history-detail">
+        <input type="checkbox" />
+        <div class="collapse-title font-semibold">
+          <span x-text="monthName(h.month)"></span>
+          <span class="font-normal opacity-70" x-text="' · ₹' + h.total_amount + ' · ' + h.main_units + ' units · rate ' + h.rate"></span>
+        </div>
+        <div class="collapse-content">
+          <div class="overflow-x-auto"><table class="table table-sm">
+            <thead><tr><th>Name</th><th>Previous</th><th>Current</th><th>Units</th><th>Units × rate</th><th>Shared</th><th>Water</th><th>Total</th></tr></thead>
+            <tbody><template x-for="u in h.users" :key="u.id"><tr>
+              <td x-text="u.name"></td><td x-text="u.prev_reading"></td><td x-text="u.curr_reading"></td>
+              <td x-text="u.units"></td><td x-text="'₹' + u.energy_amount"></td><td x-text="'₹' + u.shared_amount"></td>
+              <td x-text="'₹' + u.water_amount"></td><td class="pay" x-text="'₹' + u.total_amount"></td>
+            </tr></template></tbody>
+          </table></div>
+          <div class="flex items-center gap-2 mt-3 flex-wrap">
+            <button class="btn btn-primary btn-sm" @click="open(h.id)">Open to share</button>
+            <button class="btn btn-error btn-outline btn-sm" @click="remove(h.id)">Delete</button>
+            <span class="text-xs opacity-60" x-text="'Saved on ' + h.saved_on"></span>
+          </div>
+        </div>
+      </div>
+    </template>
+  </div>
+</div>
+</body>
+</html>
