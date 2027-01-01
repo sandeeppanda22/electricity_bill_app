@@ -40,6 +40,7 @@ function billApp() {
       users: [blankUser(), blankUser(), blankUser()],
     },
     result: null,
+    blobs: null,
     tab: "bill",
     phonepeNo: localStorage.getItem("phonepe_no") || localStorage.getItem("consumer_no") || "",
     history: [],
@@ -124,6 +125,7 @@ function billApp() {
     calculate() {
       return this.run(async () => {
         this.result = await api("POST", "/api/calculate", this.payload());
+        this.prepareImages();  // no await: the pictures finish in the background
         try {
           await api("POST", "/api/bills", this.payload());
           this.message = `Calculated and saved ${this.monthLabel(this.form.bill_month)}.`;
@@ -163,6 +165,7 @@ function billApp() {
       return this.run(async () => {
         this.fillFrom(await api("GET", `/api/bills/${id}`));
         this.result = await api("POST", "/api/calculate", this.payload());  // show only, already saved
+        this.prepareImages();
         this.tab = "bill";
       });
     },
@@ -200,18 +203,32 @@ function billApp() {
     //  - computer: the picture is copied; open the WhatsApp chat and paste it
     //  - if the browser blocks copying: the picture is downloaded so you can attach it
     // `only` = one person's name, otherwise the whole sheet.
+    // Make the pictures ahead of time (after a calculation), so a click can share straight away.
+    // Browsers only allow the share menu during the click itself, so no slow work may come first.
+    async prepareImages() {
+      if (!this.result) return;
+      const r = this.result;
+      const keys = [null, ...r.users.map((u) => u.name)];
+      const blobs = {};
+      for (const k of keys) {
+        blobs[k || "all"] = await renderSheetImage(makeSheet(r, k, this.phonepeNo));
+      }
+      this.blobs = blobs;
+    },
+
     async shareImage(only) {
       this.error = "";
       this.message = "";
       // Open the tab now, during the click. Browsers block a new tab opened later.
       const win = window.open("", "_blank");
       try {
-        const blob = await renderSheetImage(makeSheet(this.result, only, this.phonepeNo));
+        const key = only || "all";
+        const blob = this.blobs?.[key] || await renderSheetImage(makeSheet(this.result, only, this.phonepeNo));
         const name = `bill-${this.result.bill_month}${only ? "-" + only : ""}.png`;
         const file = new File([blob], name, { type: "image/png" });
         if (navigator.canShare && navigator.canShare({ files: [file] })) {
           if (win) win.close();
-          await navigator.share({ files: [file], title: "Electricity bill" });
+          await navigator.share({ files: [file], title: "Electricity bill" });  // called straight from the click
           return;
         }
         const openWhatsApp = () => {
