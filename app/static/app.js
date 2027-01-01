@@ -40,7 +40,10 @@ function billApp() {
       users: [blankUser(), blankUser(), blankUser()],
     },
     result: null,
-    blobs: null,
+    files: {},            // ready-made pictures, one per person plus "all"
+    imagesReady: false,   // share buttons stay disabled until the pictures are ready
+    canShareFiles: false,
+    prepRun: 0,
     tab: "bill",
     phonepeNo: localStorage.getItem("phonepe_no") || localStorage.getItem("consumer_no") || "",
     history: [],
@@ -138,6 +141,7 @@ function billApp() {
 
     savePhonepeNo() {
       localStorage.setItem("phonepe_no", this.phonepeNo.trim());
+      this.prepareImages();  // the number is printed on the picture, so make it again
     },
 
     async loadHistory() {
@@ -198,55 +202,58 @@ function billApp() {
       });
     },
 
-    // WhatsApp cannot take a picture from a web link, so:
-    //  - phone: the share sheet opens and you pick WhatsApp (the picture goes in as an image)
-    //  - computer: the picture is copied; open the WhatsApp chat and paste it
-    //  - if the browser blocks copying: the picture is downloaded so you can attach it
-    // `only` = one person's name, otherwise the whole sheet.
-    // Make the pictures ahead of time (after a calculation), so a click can share straight away.
-    // Browsers only allow the share menu during the click itself, so no slow work may come first.
+    // Sharing a picture: browsers only allow the share menu / a new tab / copying DURING the click,
+    // and opening a tab uses up that permission. So the pictures are made ahead of time after each
+    // calculation, the buttons stay disabled until they are ready, and the click does nothing slow.
+    //  - phone (or any browser that can share files): the share sheet opens; pick WhatsApp
+    //  - computer: the picture is copied and WhatsApp Web opens; paste into the chat
+    //  - if copying is blocked: the picture is downloaded so you can attach it
     async prepareImages() {
+      const run = ++this.prepRun;  // if a newer calculation starts, drop this older run
+      this.imagesReady = false;
+      this.files = {};
       if (!this.result) return;
       const r = this.result;
-      const keys = [null, ...r.users.map((u) => u.name)];
-      const blobs = {};
-      for (const k of keys) {
-        blobs[k || "all"] = await renderSheetImage(makeSheet(r, k, this.phonepeNo));
+      const files = {};
+      for (const k of [null, ...r.users.map((u) => u.name)]) {
+        const blob = await renderSheetImage(makeSheet(r, k, this.phonepeNo));
+        files[k || "all"] = new File([blob], `bill-${r.bill_month}${k ? "-" + k : ""}.png`, { type: "image/png" });
       }
-      this.blobs = blobs;
+      if (run !== this.prepRun) return;
+      this.files = files;
+      this.canShareFiles = !!(navigator.canShare && navigator.canShare({ files: [files.all] }));
+      this.imagesReady = true;
     },
 
+    // `only` = one person's name, otherwise the whole sheet. Must stay free of slow work before the first action.
     async shareImage(only) {
+      if (!this.imagesReady) return;
       this.error = "";
       this.message = "";
-      // Open the tab now, during the click. Browsers block a new tab opened later.
-      const win = window.open("", "_blank");
-      try {
-        const key = only || "all";
-        const blob = this.blobs?.[key] || await renderSheetImage(makeSheet(this.result, only, this.phonepeNo));
-        const name = `bill-${this.result.bill_month}${only ? "-" + only : ""}.png`;
-        const file = new File([blob], name, { type: "image/png" });
-        if (navigator.canShare && navigator.canShare({ files: [file] })) {
-          if (win) win.close();
-          await navigator.share({ files: [file], title: "Electricity bill" });  // called straight from the click
-          return;
-        }
-        const openWhatsApp = () => {
-          if (win && !win.closed) win.location.href = "https://web.whatsapp.com/";
-          else window.open("https://web.whatsapp.com/", "_blank");
-        };
+      const file = this.files[only || "all"];
+
+      if (this.canShareFiles) {
         try {
-          await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-          openWhatsApp();
-          this.message = "Picture copied and WhatsApp Web opened. Pick the chat, click the message box, then press Cmd+V and Send.";
+          await navigator.share({ files: [file], title: "Electricity bill" });
         } catch (e) {
-          this.download(blob, name);
-          openWhatsApp();
-          this.message = "Picture downloaded and WhatsApp Web opened. Pick the chat and attach the downloaded file.";
+          if (e.name !== "AbortError") this.error = e.message;  // AbortError = you closed the share sheet
         }
+        return;
+      }
+
+      const win = window.open("", "_blank");   // open the tab now, inside the click
+      const openWhatsApp = () => {
+        if (win && !win.closed) win.location.href = "https://web.whatsapp.com/";
+        else window.open("https://web.whatsapp.com/", "_blank");
+      };
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": file })]);
+        openWhatsApp();
+        this.message = "Picture copied and WhatsApp Web opened. Pick the chat, click the message box, then press Cmd+V and Send.";
       } catch (e) {
-        if (win) win.close();
-        if (e.name !== "AbortError") this.error = e.message;  // AbortError = you closed the share sheet
+        this.download(file, file.name);
+        openWhatsApp();
+        this.message = "Picture downloaded and WhatsApp Web opened. Pick the chat and attach the downloaded file.";
       }
     },
 
