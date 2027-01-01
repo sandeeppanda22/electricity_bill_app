@@ -203,22 +203,32 @@ function billApp() {
     async shareImage(only) {
       this.error = "";
       this.message = "";
+      // Open the tab now, during the click. Browsers block a new tab opened later.
+      const win = window.open("", "_blank");
       try {
         const blob = await renderSheetImage(makeSheet(this.result, only, this.phonepeNo));
         const name = `bill-${this.result.bill_month}${only ? "-" + only : ""}.png`;
         const file = new File([blob], name, { type: "image/png" });
         if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          if (win) win.close();
           await navigator.share({ files: [file], title: "Electricity bill" });
           return;
         }
+        const openWhatsApp = () => {
+          if (win && !win.closed) win.location.href = "https://web.whatsapp.com/";
+          else window.open("https://web.whatsapp.com/", "_blank");
+        };
         try {
           await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-          this.message = "Image copied. Open the WhatsApp chat and paste it (Cmd+V).";
+          openWhatsApp();
+          this.message = "Picture copied and WhatsApp Web opened. Pick the chat, click the message box, then press Cmd+V and Send.";
         } catch (e) {
           this.download(blob, name);
-          this.message = "Image downloaded. Attach it in the WhatsApp chat.";
+          openWhatsApp();
+          this.message = "Picture downloaded and WhatsApp Web opened. Pick the chat and attach the downloaded file.";
         }
       } catch (e) {
+        if (win) win.close();
         if (e.name !== "AbortError") this.error = e.message;  // AbortError = you closed the share sheet
       }
     },
